@@ -61,6 +61,8 @@ fn positive(j: &Json, key: &str) -> io::Result<u64> {
 }
 impl Resources {
     pub fn inspect(plan: &Plan) -> io::Result<Self> {
+        // A frozen plan may have been prepared on a different host
+        plan.config.sandbox.validate_host().map_err(invalid)?;
         let declared = plan.extension.as_ref().and_then(|e| e.get("resources"));
         let cpus = std::thread::available_parallelism()?.get();
         let mut workers = plan.config.concurrency;

@@ -284,6 +284,12 @@ fn high_output_clients_do_not_block_and_truncation_is_explicit() {
                 .arg(probe.parent().unwrap().join("sandbox-runner"));
         }
         let result = cmd.output().unwrap();
+        if sandboxed && !cfg!(target_os = "linux") {
+            assert!(!result.status.success());
+            assert!(String::from_utf8_lossy(&result.stderr).contains("requires Linux"));
+            assert!(!out.exists());
+            continue;
+        }
         assert!(
             result.status.success(),
             "{}",
@@ -311,6 +317,8 @@ fn high_output_clients_do_not_block_and_truncation_is_explicit() {
 #[test]
 fn same_named_batches_have_distinct_observation_resources() {
     let base = output_path("parallel");
+    // The probe reports the physical cwd, including /private/tmp on macOS
+    let runtime_root = PathBuf::from("/tmp").canonicalize().unwrap();
     let outputs = [base.join("one/same"), base.join("two/same")];
     let probe = probe_binary();
     let binary = env!("CARGO_BIN_EXE_arena-runner");
@@ -356,7 +364,7 @@ fn same_named_batches_have_distinct_observation_resources() {
                 let text =
                     std::fs::read_to_string(dir.join(format!("client_{side}.stdout"))).unwrap();
                 assert!(text.contains(&format!("match_id={id}")));
-                assert!(text.contains(&format!("cwd=/tmp/ia-{id}")));
+                assert!(text.contains(&format!("cwd={}/ia-{id}", runtime_root.display())));
                 assert!(text.contains(&format!("public=/ingress-{id}-public")));
                 let entrant = log
                     .header

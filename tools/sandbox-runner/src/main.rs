@@ -56,6 +56,12 @@ fn main() {
     while let Some(flag) = args.next() {
         let mut value = || args.next().unwrap_or_default();
         match flag.as_str() {
+            #[cfg(not(target_os = "linux"))]
+            "--kill-group" => {
+                eprintln!("{}", sandbox_runner::UNSUPPORTED_PLATFORM);
+                std::process::exit(2);
+            }
+            #[cfg(target_os = "linux")]
             "--kill-group" => {
                 // Containment helper (M9, D74): SIGKILL one process group
                 // (the sandboxed client's — pgid == its pid because the

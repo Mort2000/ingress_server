@@ -65,7 +65,7 @@ pub struct MatchReport {
     pub result: String,
     pub metrics: [FactionMetrics; 2],
     pub rounds_completed: u32,
-    /// `SO_PEERCRED` pid of each accepted connection IN ACCEPT ORDER
+    /// Kernel peer pid (Linux `SO_PEERCRED`, macOS `LOCAL_PEERPID`) IN ACCEPT ORDER
     /// (slot 0 = first accept = the ENL side, D61; `None` when the
     /// credential probe failed or the connection never happened). This
     /// is what lets a supervisor PROVE which client process connected
@@ -93,7 +93,7 @@ struct Driver {
     conns: [Option<UnixStream>; 2],
     /// Faction assigned per connection slot (after both HELLOs).
     conn_faction: [Option<Faction>; 2],
-    /// `SO_PEERCRED` pid per connection slot (`shm::peer_pid`), i.e. the
+    /// Kernel peer pid per connection slot (`shm::peer_pid`), i.e. the
     /// identity of the process behind each accepted connection, in
     /// ACCEPT ORDER — reported through `MatchReport::accept_peer_pids`
     /// so a supervisor can prove the served faction assignment.
@@ -378,17 +378,23 @@ fn spawn_accept_loop(
     let handle = std::thread::Builder::new()
         .name("accept-loop".into())
         .spawn(move || {
+            let accept = || -> io::Result<UnixStream> {
+                let (stream, _) = listener.accept()?;
+                // On macOS accepted sockets inherit the listener's nonblocking mode.
+                // The reader thread expects blocking reads between frames
+                stream.set_nonblocking(false)?;
+                // Bound the driver's writes on this socket from the start.
+                // A client that never reads must not pin the driver in write_all
+                conn::arm_write_timeout(&stream);
+                Ok(stream)
+            };
             let mut connected = 0u8;
             // Phase 1: accept two connections before the deadline.
             while connected < 2 {
-                match listener.accept() {
-                    Ok((stream, _)) => {
+                match accept() {
+                    Ok(stream) => {
                         let slot = connected;
                         connected += 1;
-                        // Bound the driver's writes on this socket from
-                        // the start: a client that never reads must not be
-                        // able to pin the driver in write_all forever.
-                        crate::conn::arm_write_timeout(&stream);
                         let read_half = match stream.try_clone() {
                             Ok(half) => half,
                             Err(_) => continue,
@@ -417,9 +423,8 @@ fn spawn_accept_loop(
             // Phase 2: reject every surplus connection until the driver is
             // done (its receiver drops and sends start failing).
             loop {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        crate::conn::arm_write_timeout(&stream);
+                match accept() {
+                    Ok(mut stream) => {
                         let reject = envelope_frame(&Envelope::ServerHello {
                             status: HELLO_DUPLICATE_CONNECTION,
                             assigned_faction: Faction::Enl,

@@ -204,11 +204,12 @@ fn exclusion_set_is_exact() {
 #[test]
 fn paths_sort_by_raw_bytes_not_locale() {
     let root = fixture("sortpin");
+    // Keep the five names distinct on case-insensitive filesystems too
     for name in [
         "b-file.txt",
-        "B-file.txt",
+        "B-upper.txt",
         "a-file.txt",
-        "A-file.txt",
+        "A-upper.txt",
         "z-last.txt",
     ] {
         write(&root.join(name), b"x");
@@ -222,8 +223,8 @@ fn paths_sort_by_raw_bytes_not_locale() {
     assert_eq!(
         names,
         vec![
-            "A-file.txt",
-            "B-file.txt",
+            "A-upper.txt",
+            "B-upper.txt",
             "a-file.txt",
             "b-file.txt",
             "z-last.txt"

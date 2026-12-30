@@ -17,7 +17,7 @@ const USAGE: &str = "Usage: arena-runner tournament --out <new-directory> --clie
   --rounds <count>    Rounds per match (default: 800).\n\
   --seed <decimal>    Master seed (default: 12648430).\n\
   --workers <count>  Concurrent matches (default: 1).\n\
-  --sandbox <binary> Run clients through sandbox-runner.\n\
+  --sandbox <binary> Run clients through sandbox-runner (Linux only).\n\
   --fast             Short decision windows for protocol smoke tests.\n\
   --name <name>      Optional registry name, once per client.\n\
   --bot-version <v> Optional Bot version, once per client.\n\

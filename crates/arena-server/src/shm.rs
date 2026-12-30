@@ -1,7 +1,7 @@
 //! POSIX shared-memory regions for the zero-copy observation path
 //! (P3-SHM, D63). THE ONLY MODULE WITH `unsafe` IN arena-server
 //! (P4-CAPABILITY): the syscalls (`shm_open`/`shm_unlink`/`ftruncate`/
-//! `mmap`/`munmap`/`close`, plus `getsockopt(SO_PEERCRED)` for the
+//! `mmap`/`munmap`/`close`, plus `getsockopt` for the
 //! connection-identity probe below) are declared via `extern "C"` — no
 //! libc crate— and wrapped in safe types with the
 //! invariants written below. Everything else in this crate stays safe.
@@ -47,8 +47,8 @@
 //!
 //! * Exactly one `ShmPublisher` per region per match: the single-writer
 //!   half of the seqlock contract. Regions are created `O_EXCL` and
-//!   unlinked on drop (and any same-name stale leftover is unlinked at
-//!   creation), so a leftover file cannot join a live match.
+//!   unlinked on drop. A same-name leftover makes creation fail, so a
+//!   leftover file cannot join a live match
 //! * `base` points at `len` readable-writable `MAP_SHARED` bytes owned by
 //!   this handle; `munmap` runs exactly once, in `Drop`, before
 //!   `shm_unlink` (unmap-before-unlink: the mapping stays valid even if
@@ -58,13 +58,18 @@
 //!   cross-process access.
 //! * Clients map the region PROT_READ only; the filesystem mode is 0600.
 
-use std::ffi::{CString, c_char, c_int, c_long, c_uint, c_void};
+use std::ffi::{CString, c_char, c_int, c_long, c_void};
 use std::sync::atomic::{AtomicU64, Ordering, fence};
 
 use arena_protocol::LAYOUT_VERSION;
+use arena_protocol::shm::object_name;
 
 unsafe extern "C" {
-    fn shm_open(name: *const c_char, oflag: c_int, mode: c_uint) -> c_int;
+    #[cfg(not(target_os = "macos"))]
+    fn shm_open(name: *const c_char, oflag: c_int, mode: std::ffi::c_uint) -> c_int;
+    // Darwin passes variadic arguments on the stack on Apple Silicon
+    #[cfg(target_os = "macos")]
+    fn shm_open(name: *const c_char, oflag: c_int, ...) -> c_int;
     fn shm_unlink(name: *const c_char) -> c_int;
     fn ftruncate(fd: c_int, length: c_long) -> c_int;
     fn mmap(
@@ -86,68 +91,67 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-// Linux x86_64 constants (this milestone targets Linux only; values are
-// stable ABI facts, not libc-crate imports).
+// Linux and Darwin ABI constants from sys/fcntl.h and sys/mman.h
 const O_RDWR: c_int = 0o2;
-const O_CREAT: c_int = 0o100;
-const O_EXCL: c_int = 0o200;
+#[cfg(not(target_os = "macos"))]
+const O_CREAT_EXCL: c_int = 0o100 | 0o200;
+#[cfg(target_os = "macos")]
+const O_CREAT_EXCL: c_int = 0x0200 | 0x0800;
 const O_RDONLY: c_int = 0o0;
 const PROT_READ: c_int = 0x1;
 const PROT_WRITE: c_int = 0x2;
 const MAP_SHARED: c_int = 0x01;
 
 // ---------------------------------------------------------------------------
-// Connection identity (SO_PEERCRED)
+// Connection identity (Linux SO_PEERCRED, macOS LOCAL_PEERPID)
 // ---------------------------------------------------------------------------
 
-const SOL_SOCKET: c_int = 1;
-const SO_PEERCRED: c_int = 17;
-/// `sizeof(struct ucred)` = pid_t + uid_t + gid_t on Linux x86_64.
-const UCRED_SIZE: usize = 12;
-
 /// The pid of the process that CONNECTED this accepted stream socket to
-/// the listener (`getsockopt(SOL_SOCKET, SO_PEERCRED)`; credentials are
+/// the listener (`SO_PEERCRED` on Linux, `LOCAL_PEERPID` on macOS). Credentials are
 /// latched at connect time, so the answer survives the peer's later
-/// disconnect). `None` when the syscall fails (not a stream socket, fd
+/// disconnect. `None` when the syscall fails (not a stream socket, fd
 /// closed, ...) — callers treat that as "identity unknown", never as a
 /// guess.
 ///
 /// WHY THIS EXISTS (D81 review fix): the tournament runner must PROVE
 /// that the server's first ACCEPT (assigned ENL, D61) was the
-/// ENL-scheduled client process. The kernel's `ucred.pid` is the only
-/// std-adjacent way to identify the accepted peer — `/proc/<pid>/fd`
+/// ENL-scheduled client process. We use the kernel's peer pid to
+/// identify the accepted peer — `/proc/<pid>/fd`
 /// socket links expose SOCKFS inodes, which can never be matched
 /// against the socket PATH's filesystem inode (two disjoint kernel
 /// inode spaces; the pre-fix verification compared them and could
 /// never succeed).
 pub fn peer_pid(stream: &std::os::unix::net::UnixStream) -> Option<u32> {
     use std::os::unix::io::AsRawFd;
-    #[repr(C)]
-    struct Ucred {
-        pid: i32,
-        uid: u32,
-        gid: u32,
-    }
-    const _: () = assert!(std::mem::size_of::<Ucred>() == UCRED_SIZE);
-    let mut cred = Ucred {
-        pid: 0,
-        uid: 0,
-        gid: 0,
+    #[cfg(not(target_os = "macos"))]
+    let (level, option, mut cred) = {
+        const SOL_SOCKET: c_int = 1;
+        const SO_PEERCRED: c_int = 17;
+        // Linux struct ucred is three 32-bit words (pid_t, uid_t, gid_t)
+        (SOL_SOCKET, SO_PEERCRED, [0i32; 3])
     };
-    let mut length = UCRED_SIZE as u32;
-    // SAFETY: `cred` is a valid, fully initialized repr(C) value of the
+    #[cfg(target_os = "macos")]
+    let (level, option, mut cred) = {
+        const SOL_LOCAL: c_int = 0;
+        const LOCAL_PEERPID: c_int = 0x002;
+        // Darwin returns only the peer's pid_t
+        (SOL_LOCAL, LOCAL_PEERPID, [0i32; 1])
+    };
+    let expected = std::mem::size_of_val(&cred) as u32;
+    let mut length = expected;
+    // SAFETY: `cred` is a valid, fully initialized buffer of the
     // advertised `optlen` for the duration of the call; getsockopt only
     // writes into it. The fd is borrowed from the live `stream`.
     let result = unsafe {
         getsockopt(
             stream.as_raw_fd(),
-            SOL_SOCKET,
-            SO_PEERCRED,
-            &mut cred as *mut Ucred as *mut c_void,
+            level,
+            option,
+            cred.as_mut_ptr().cast(),
             &mut length,
         )
     };
-    (result == 0 && length as usize == UCRED_SIZE && cred.pid > 0).then_some(cred.pid as u32)
+    (result == 0 && length == expected && cred[0] > 0).then_some(cred[0] as u32)
 }
 
 /// Bytes of the metadata page preceding buffer A.
@@ -313,11 +317,11 @@ impl ShmPublisher {
         schema_version: u32,
         capacity: usize,
     ) -> Result<Self, ShmError> {
-        let cname = CString::new(name).map_err(|_| ShmError::BadName)?;
+        let cname = object_name(name).map_err(|_| ShmError::BadName)?;
         let len = METADATA_PAGE_BYTES + 2 * capacity;
         // SAFETY: `cname` is a valid NUL-terminated C string; shm_open
         // only reads it. Flags/mode are plain integers.
-        let fd = unsafe { shm_open(cname.as_ptr(), O_RDWR | O_CREAT | O_EXCL, 0o600) };
+        let fd = unsafe { shm_open(cname.as_ptr(), O_RDWR | O_CREAT_EXCL, 0o600) };
         let fd = if fd >= 0 {
             fd
         } else {
@@ -500,7 +504,7 @@ pub fn read_snapshot(
     expected: RegionHeader,
     validate_payload: &dyn Fn(&[u8]) -> bool,
 ) -> Result<SnapshotRead, ShmError> {
-    let cname = CString::new(name).map_err(|_| ShmError::BadName)?;
+    let cname = object_name(name).map_err(|_| ShmError::BadName)?;
     // SAFETY: valid C string; O_RDONLY open only.
     let fd = unsafe { shm_open(cname.as_ptr(), O_RDONLY, 0) };
     if fd < 0 {
@@ -628,15 +632,8 @@ pub fn read_snapshot(
     result
 }
 
-/// Builds the region name for one match (D63):
-/// `/ingress-<match_id>-{public|enl|res}`.
-pub fn region_names(match_id: &str) -> (String, String, String) {
-    (
-        format!("/ingress-{match_id}-public"),
-        format!("/ingress-{match_id}-enl"),
-        format!("/ingress-{match_id}-res"),
-    )
-}
+/// Builds the logical region names `/ingress-<match_id>-{public|enl|res}` (D63)
+pub use arena_protocol::shm::region_names;
 
 #[cfg(test)]
 mod tests {
@@ -791,6 +788,7 @@ mod tests {
     /// repairing the field restores service. The read path also
     /// carries the D78 read-side Acquire fence (see read_snapshot).
     #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "requires /dev/shm")]
     fn oversize_shm_derived_payload_len_is_refused_as_corrupt() {
         use std::os::unix::fs::FileExt;
         let name = unique_name("corrupt");

@@ -7,8 +7,8 @@ fn timing_report_keeps_failed_attempt_conditions_and_non_utf8_logs() {
         arena_runner::tournament::exec_external::execution_id().unwrap()
     ));
     fs::create_dir(&root).unwrap();
-    let client = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/debug/probe-client")
+    let client = std::path::Path::new(env!("CARGO_BIN_EXE_arena-runner"))
+        .with_file_name("probe-client")
         .canonicalize()
         .unwrap();
     for mode in ["no-spawn", "valid"] {
@@ -154,8 +154,8 @@ fn independent_example_reproduces_live_history_and_exports_timing_conditions() {
         arena_runner::tournament::exec_external::execution_id().unwrap()
     ));
     fs::create_dir(&root).unwrap();
-    let client = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/debug/iteration-client")
+    let client = std::path::Path::new(env!("CARGO_BIN_EXE_arena-runner"))
+        .with_file_name("iteration-client")
         .canonicalize()
         .expect("cargo build --workspace first");
     let cli = |args: &[&str]| {

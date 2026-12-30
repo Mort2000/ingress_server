@@ -13,7 +13,7 @@
 //! spawns first and the runner holds the RES client until the ENL
 //! client's connection has COMPLETED; the served assignment is then
 //! verified against the server's own record — `MatchReport::
-//! accept_peer_pids` (accept order + `SO_PEERCRED` peer pids) matched
+//! accept_peer_pids` (accept order + kernel peer pids) matched
 //! against the pids observed in each side's process tree. A match whose
 //! attribution cannot be proven NEVER reaches the ratings
 //! (`Unscored { RunnerFault }`, D81). (Review fix: the original
@@ -224,6 +224,9 @@ pub fn run_item_external_with_launches(
     map: Option<arena_core::map::MapDefinition>,
     launches: &[ClientLaunch],
 ) -> ExternalResult {
+    if let Err(reason) = cfg.sandbox.validate_host() {
+        return fault(reason, 0);
+    }
     let start = Instant::now();
     let budget = Duration::from_millis(cfg.per_match_budget_ms);
     let played = catch_unwind(AssertUnwindSafe(|| {
@@ -271,6 +274,10 @@ fn fault(reason: String, elapsed_ms: u64) -> ExternalResult {
 /// `/proc/<pid>/task/<pid>/children` (same-uid reads, std-only, Linux —
 /// the WSL2 host; the M8 sandbox evidence already assumes /proc).
 fn child_pids(pid: u32) -> Vec<u32> {
+    if !cfg!(target_os = "linux") {
+        // Only direct clients are supported here. Their Child IDs are known
+        return Vec::new();
+    }
     let mut pids = Vec::new();
     if let Ok(text) = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")) {
         for token in text.split_whitespace() {
@@ -362,7 +369,7 @@ fn tree_holds_connected_socket(pid: u32) -> bool {
 }
 
 /// The server-side proof of the served faction assignment. The driver
-/// records each accepted connection's `SO_PEERCRED` pid IN ACCEPT ORDER
+/// records each accepted connection's kernel peer pid IN ACCEPT ORDER
 /// (`MatchReport::accept_peer_pids`; slot 0 = first accept = ENL, D61).
 /// The schedule's assignment holds iff the first-accepted peer belongs to
 /// the ENL-SCHEDULED side's process tree and the second to the RES
@@ -429,7 +436,7 @@ fn play(
         Ok(id) => id,
         Err(error) => return fault(format!("execution identity: {error}"), 0),
     };
-    // Keep UDS paths below Linux's 108-byte limit regardless of archive path.
+    // Keep UDS paths below the macOS (104) and Linux (108) byte limits
     let scratch = PathBuf::from("/tmp").join(format!("ia-{match_id}"));
     if let Err(error) = std::fs::create_dir(&scratch) {
         return fault(format!("runtime directory: {error}"), 0);
@@ -822,7 +829,7 @@ fn play(
         }
     }
     // 6. FACTION FIDELITY (D81): prove the served assignment from the
-    //    server's own accept record (accept order + SO_PEERCRED pids,
+    //    server's own accept record (accept order + kernel peer pids,
     //    D61) against the spawned sides' process trees. An attribution
     //    that cannot be proven is demoted to Unscored — it must never
     //    move ratings, W/D/L, or forfeit-win counters.
@@ -960,6 +967,7 @@ mod tests {
     /// its full 30 s stall + 60 s wall). Requires the workspace binaries
     /// (`cargo build --workspace`); `ARENA_SKIP_LIVE=1` skips it.
     #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "requires Linux /proc")]
     fn kill_all_contains_sandboxed_grandchildren() {
         if skip_live() {
             return;
@@ -1041,6 +1049,7 @@ mod tests {
     /// gate depends on; if a kernel ever changes the encoding this fails
     /// loudly instead of silently weakening the gate to the fallback).
     #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "requires Linux /proc")]
     fn connected_unix_socket_inodes_sees_this_process_socket() {
         let dir = std::env::temp_dir().join(format!(
             "ingress-m9-gatecheck-{}-{:?}",
