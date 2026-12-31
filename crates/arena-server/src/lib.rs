@@ -8,7 +8,7 @@
 //!
 //! Unsafe policy: the crate root uses `deny(unsafe_code)` (not `forbid`)
 //! solely so the ONE sanctioned module — `shm.rs`, the POSIX syscalls
-//! (`shm_open`/`mmap`/... plus `getsockopt(SO_PEERCRED)` for accepted-peer
+//! (`shm_open`/`mmap`/... plus `getsockopt` for accepted-peer
 //! identity) via `extern "C"` with no libc crate — can carry a scoped,
 //! loudly documented `allow` (P4-CAPABILITY). Every other module is
 //! unsafe-free; a stray `unsafe` anywhere else still fails the build, and

@@ -1,6 +1,6 @@
 //! Resource isolation for audited client processes (P4, D74–D76).
 //!
-//! The runner spawns one child with, in the frozen order (D74):
+//! On Linux the runner spawns one child with, in the frozen order (D74):
 //! rlimits (AS/CPU/NPROC/FSIZE/NOFILE/CORE) → cwd + scrubbed
 //! environment (on the `Command`) → `PR_SET_NO_NEW_PRIVS` → landlock
 //! path rules (read+exec on RO roots, read+write on the scratch dir,
@@ -23,14 +23,14 @@
 #![deny(unsafe_code)]
 // The sole sanctioned unsafe module in this crate (see above): raw
 // Linux syscalls via extern "C", no libc crate.
+#[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
 pub mod sys;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(target_os = "linux")]
+use std::time::Instant;
 
 /// Network policy (D76): landlock (ABI ≥ 4) can deny TCP bind/connect;
 /// UDP is audit-enforced, never kernel-enforced here.
@@ -143,6 +143,7 @@ impl Classification {
 /// Cap on captured child output (fixtures print a few lines; a child
 /// flooding stdout would otherwise wedge the pipe before the watchdog
 /// fires — the cap keeps our post-wait read bounded).
+#[cfg(target_os = "linux")]
 const OUTPUT_CAP: usize = 64 * 1024;
 
 /// Grace added to the wall deadline for the post-wait output drain:
@@ -150,6 +151,7 @@ const OUTPUT_CAP: usize = 64 * 1024;
 /// this caps the wait even if a descendant that `setsid`-escaped the
 /// group survives with an inherited pipe (P4-GATE: a client's timeout
 /// or crash must not wedge the runner).
+#[cfg(target_os = "linux")]
 const DRAIN_GRACE: Duration = Duration::from_millis(1000);
 
 #[derive(Clone, Debug)]
@@ -220,8 +222,32 @@ pub fn json_str(s: &str) -> String {
     out
 }
 
+#[cfg(not(target_os = "linux"))]
+pub const UNSUPPORTED_PLATFORM: &str = "sandbox-runner requires Linux (prctl and Landlock)";
+
+/// Refuse the request before creating a scratch directory or starting a child
+#[cfg(not(target_os = "linux"))]
+pub fn run_command(_config: &SandboxConfig, program: &Path, _args: &[String]) -> SandboxResult {
+    SandboxResult {
+        classification: Classification::Spawn(format!(
+            "{}: {UNSUPPORTED_PLATFORM}",
+            program.display()
+        )),
+        duration_ms: 0,
+        degraded: Vec::new(),
+        landlock_abi: None,
+        stdout_tail: String::new(),
+        stderr_tail: String::new(),
+    }
+}
+
 /// Runs one sandboxed child command and supervises it (D74/D75/D76).
+#[cfg(target_os = "linux")]
 pub fn run_command(config: &SandboxConfig, program: &Path, args: &[String]) -> SandboxResult {
+    use std::process::{Command, Stdio};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     let started = Instant::now();
     let mut degraded: Vec<String> = Vec::new();
 
@@ -483,6 +509,7 @@ pub fn run_command(config: &SandboxConfig, program: &Path, args: &[String]) -> S
 /// open — a plain `sh -c 'sleep 20 & exec /bin/true'` made the runner
 /// block for the grandchild's full lifetime (sleep infinity ⇒ hang)
 /// long after the wall watchdog killed the direct child.
+#[cfg(target_os = "linux")]
 fn start_drain<R>(reader: Option<R>) -> std::sync::mpsc::Receiver<String>
 where
     R: std::io::Read + Send + 'static,
@@ -497,6 +524,7 @@ where
     rx
 }
 
+#[cfg(target_os = "linux")]
 fn finish_drain(rx: std::sync::mpsc::Receiver<String>, deadline: Instant) -> String {
     match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         Ok(text) => text,
@@ -504,6 +532,7 @@ fn finish_drain(rx: std::sync::mpsc::Receiver<String>, deadline: Instant) -> Str
     }
 }
 
+#[cfg(target_os = "linux")]
 fn read_capped<R: std::io::Read>(mut reader: Option<R>) -> String {
     let Some(reader) = reader.as_mut() else {
         return String::new();

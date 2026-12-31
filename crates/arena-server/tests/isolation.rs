@@ -27,7 +27,7 @@ fn target_bin(name: &str) -> PathBuf {
 
 fn temp(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir()
-        .join("ingress-m8-isolation")
+        .join("ia-m8-iso")
         .join(format!("{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
@@ -77,6 +77,7 @@ fn spawn_server(tag: &str, rounds: u32) -> Server {
     Server { child, socket }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn region_files(match_id: &str) -> Vec<PathBuf> {
     let pattern = format!("ingress-{match_id}");
     let mut hits = Vec::new();
@@ -85,6 +86,38 @@ fn region_files(match_id: &str) -> Vec<PathBuf> {
             if entry.file_name().to_string_lossy().starts_with(&pattern) {
                 hits.push(entry.path());
             }
+        }
+    }
+    hits
+}
+
+#[cfg(target_os = "macos")]
+fn region_files(match_id: &str) -> Vec<PathBuf> {
+    use arena_server::shm::*;
+    // Darwin has no /dev/shm directory. Probe each logical region by name
+    let (public, enl, res) = region_names(match_id);
+    let mut hits = Vec::new();
+    for (name, kind) in [
+        (public, REGION_KIND_PUBLIC),
+        (enl, REGION_KIND_ENL),
+        (res, REGION_KIND_RES),
+    ] {
+        let (schema_version, capacity) = if kind == REGION_KIND_PUBLIC {
+            (arena_protocol::PUBLIC_SNAPSHOT_VERSION, PUBLIC_CAPACITY)
+        } else {
+            (arena_protocol::PRIVATE_SNAPSHOT_VERSION, PRIVATE_CAPACITY)
+        };
+        let header = RegionHeader {
+            magic: MAGIC,
+            layout_version: arena_protocol::LAYOUT_VERSION,
+            region_kind: kind,
+            schema_version,
+            capacity: capacity as u32,
+        };
+        match read_snapshot(&name, header, &|_| true) {
+            Err(ShmError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(_) => hits.push(PathBuf::from(name)),
+            Err(error) => panic!("cannot inspect {name}: {error}"),
         }
     }
     hits
@@ -144,10 +177,13 @@ fn colliding_server_cannot_unlink_a_live_publishers_region() {
     let _ = a.wait();
     let _ = b.wait();
     assert!(!server.child.wait().unwrap().success());
+    let path = if cfg!(target_os = "macos") {
+        PathBuf::from(&name)
+    } else {
+        Path::new("/dev/shm").join(name.trim_start_matches('/'))
+    };
     assert!(
-        Path::new("/dev/shm")
-            .join(name.trim_start_matches('/'))
-            .exists(),
+        region_files(&tag).contains(&path),
         "the original publisher's name must survive"
     );
     drop(owner);

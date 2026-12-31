@@ -6,13 +6,15 @@ AI 代码竞技场的官方规则与运行平台。参赛程序控制 ENL 或 RE
 
 ## 构建
 
-需要 Linux 和 `rust-toolchain.toml` 固定的 Rust 1.98.0：
+Linux 和 macOS 均可构建工作区，使用 `rust-toolchain.toml` 固定的 Rust 1.98.0。macOS 需要安装 Xcode 命令行工具。
 
 ```sh
 rustup toolchain install 1.98.0 --profile minimal --component rustfmt
 cargo build --release --workspace --locked
 cargo test --release --workspace --locked
 ```
+
+macOS 支持使用可信客户端进行本地开发赛、记录回放和查看排名。资源沙箱依赖 Linux 的 `prctl` 和 Landlock。macOS 上指定 `--sandbox` 会在启动客户端前报错，正式比赛和沙箱验证请使用 Linux。
 
 server 可独立构建和测试，不依赖 bot 仓。参考选手单独构建：
 
@@ -22,7 +24,22 @@ cargo build --release --locked --manifest-path ../adaptive_bot/Cargo.toml
 
 ## 运行比赛
 
-用 `arena-runner tournament` 调度外部选手，自动启动服务器与客户端、按赛程分配阵营并记录回放。以下示例使用沙箱运行两名选手：
+用 `arena-runner tournament` 调度外部选手，自动启动服务器与客户端、按赛程分配阵营并记录回放。
+
+### macOS 和 Linux 本地开发
+
+以下命令直接启动仓库自带的两个开发客户端，交换阵营各跑一场，结果保存在 `runs/local-duel`。再次运行时请换一个新的输出目录。
+
+```sh
+cargo build
+target/debug/arena-runner tournament --out runs/local-duel \
+  --client target/debug/iteration-client --client target/debug/probe-client \
+  --matches 2 --maps 1 --rounds 3 --fast
+```
+
+### Linux 沙箱比赛
+
+以下示例使用沙箱运行两名选手。
 
 ```sh
 target/release/arena-runner tournament --out runs/alpha-duel \

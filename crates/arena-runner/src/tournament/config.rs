@@ -69,6 +69,15 @@ pub enum ClientSandbox {
 }
 
 impl ClientSandbox {
+    pub(super) fn validate_host(&self) -> Result<(), String> {
+        if !cfg!(target_os = "linux") && matches!(self, Self::SandboxRunner { .. }) {
+            return Err(
+                "--sandbox requires Linux. Only run trusted development clients without it.".into(),
+            );
+        }
+        Ok(())
+    }
+
     pub fn tag(&self) -> &'static str {
         match self {
             ClientSandbox::Off => "off",
@@ -194,6 +203,7 @@ impl TournamentConfig {
         if self.per_match_budget_ms == 0 {
             return Err("per_match_budget_ms must be >= 1".to_string());
         }
+        self.sandbox.validate_host()?;
         if let ClientSandbox::SandboxRunner { runner, .. } = &self.sandbox {
             if !runner.is_file() {
                 return Err(format!("sandbox runner missing: {}", runner.display()));

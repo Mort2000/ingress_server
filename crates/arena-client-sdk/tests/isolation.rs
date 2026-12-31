@@ -59,6 +59,7 @@ fn sdk_readonly_mappings(match_id: &str) -> Vec<(String, String)> {
 
 /// The core mapping-level guarantee, from inside the SDK process.
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires /proc/self/maps")]
 fn session_maps_only_own_partitions_and_every_mapping_is_read_only() {
     let match_id = format!("iso-{}", std::process::id());
     let (public_name, enl_name, res_name) = region_names(&match_id);
@@ -162,6 +163,7 @@ fn session_maps_only_own_partitions_and_every_mapping_is_read_only() {
 /// Sessions never map the enemy partition even when created for BOTH
 /// factions in one process (each maps exactly public + own).
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires /proc/self/maps")]
 fn both_faction_sessions_map_their_own_partition_only() {
     let match_id = format!("iso2-{}", std::process::id());
     let (public_name, enl_name, res_name) = region_names(&match_id);

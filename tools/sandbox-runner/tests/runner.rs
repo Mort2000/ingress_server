@@ -54,6 +54,7 @@ fn cgroup_writer_against_a_fake_root() {
 /// The real (non-delegated) cgroup root records EACCES as a
 /// degradation and the run continues (never fatal; D75).
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn real_cgroup_root_eacces_is_a_recorded_degradation() {
     let dir = scratch("cgroup-real");
     let mut config = SandboxConfig::new(Duration::from_millis(5000), &dir);
@@ -77,6 +78,7 @@ fn real_cgroup_root_eacces_is_a_recorded_degradation() {
 
 /// Disabling the cgroup layer produces no cgroup degradation.
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn cgroup_layer_can_be_disabled() {
     let dir = scratch("cgroup-off");
     let mut config = SandboxConfig::new(Duration::from_millis(5000), &dir);
@@ -107,6 +109,7 @@ fn missing_program_is_a_spawn_error() {
 /// this host is recorded (D76: the probe result travels with the
 /// result JSON).
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn completed_child_records_exit_code_and_abi() {
     let dir = scratch("completed");
     let config = SandboxConfig::new(Duration::from_millis(5000), &dir);
@@ -205,6 +208,7 @@ fn cli_has_no_own_nproc_default() {
 /// docs presented them as kernel-enforced. Pinned from both sides:
 /// the bit appears exactly at ABI 5 and is granted NOWHERE
 /// (handled-not-granted ⇒ denied).
+#[cfg(target_os = "linux")]
 #[test]
 fn handled_fs_grows_refer_2_truncate_3_ioctl_dev_5() {
     use sandbox_runner::sys;

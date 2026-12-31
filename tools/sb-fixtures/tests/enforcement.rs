@@ -95,6 +95,7 @@ fn scratch(tag: &str) -> PathBuf {
 /// abort under a 64 MiB cap, classified mem_limit, never exit 42 (the
 /// "limit never enforced" marker), and never hangs.
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn address_space_limit_aborts_the_malloc_bomb() {
     let (json, _) = sandbox(
         &["--as", "64MiB", "--wall-ms", "8000"],
@@ -114,6 +115,7 @@ fn address_space_limit_aborts_the_malloc_bomb() {
 /// parallel-suite load and misclassified as wall_timeout. The
 /// assertion itself is unchanged: mem_limit vs exit 42 is the signal.
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn default_two_gib_limit_enforced() {
     let (json, _) = sandbox(&["--wall-ms", "30000"], &fixture_bin("sb-malloc-bomb"), &[]);
     assert!(
@@ -125,6 +127,7 @@ fn default_two_gib_limit_enforced() {
 /// RLIMIT_CPU enforced: the spin loop dies at ~1 s by SIGXCPU,
 /// classified cpu_limit.
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn cpu_limit_kills_the_spin_loop() {
     let started = std::time::Instant::now();
     let (json, _) = sandbox(
@@ -143,6 +146,7 @@ fn cpu_limit_kills_the_spin_loop() {
 /// Wall-clock watchdog: with the CPU cap wide, the watchdog SIGKILLs
 /// at 400 ms, classified wall_timeout.
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn wall_clock_watchdog_sigkills() {
     let started = std::time::Instant::now();
     let (json, _) = sandbox(
@@ -162,6 +166,7 @@ fn wall_clock_watchdog_sigkills() {
 /// writes there are denied, writes in the scratch dir succeed, and
 /// NoNewPrivs is set in the child (D74).
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn landlock_fs_and_no_new_privs_enforced() {
     let dir = scratch("fs");
     let (json, _) = sandbox(
@@ -179,6 +184,7 @@ fn landlock_fs_and_no_new_privs_enforced() {
 /// is refused by the kernel inside the sandbox; the same fixture
 /// connects fine unsandboxed (control).
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn landlock_denies_tcp_connect_to_a_live_listener() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().unwrap().port();
@@ -212,6 +218,7 @@ fn landlock_denies_tcp_connect_to_a_live_listener() {
 /// behavior under RLIMIT_NPROC is ambient-load-dependent (uid-wide)
 /// and must not gate this test.
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn environment_scrubbed_and_cwd_is_the_scratch_dir() {
     let dir = scratch("env");
     let output = Command::new(runner_bin())
@@ -278,6 +285,7 @@ fn runner_reports_one_json_object_per_run() {
 /// (the probe writes one small file) — the fsize row of the limit
 /// matrix, fork-free.
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn scratch_writes_fit_under_the_file_size_cap() {
     let dir = scratch("fsize");
     let (json, _) = sandbox(
@@ -308,6 +316,7 @@ fn scratch_writes_fit_under_the_file_size_cap() {
 /// deadline, containment after the reap), and the drain is
 /// deadline-bounded.
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn orphaned_grandchild_cannot_wedge_the_runner() {
     let started = std::time::Instant::now();
     let (json, code) = sandbox(

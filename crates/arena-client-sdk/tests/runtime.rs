@@ -110,6 +110,7 @@ fn sdk_reader_reads_server_published_regions() {
 /// bound check runs before the confirming seq load; the read path
 /// also carries the D78 read-side Acquire fence.
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires /dev/shm")]
 fn sdk_reader_refuses_oversize_shm_derived_payload_len() {
     use std::os::unix::fs::FileExt;
 

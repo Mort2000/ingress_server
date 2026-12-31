@@ -117,8 +117,8 @@ fn resource_preflight_records_admission_caps_and_hard_limit_degradation() {
 fn dynamic_execution_claims_short_tasks_while_long_match_is_running() {
     let t = Temp::new();
     map_set(&t.0);
-    let probe = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/debug/probe-client")
+    let probe = Path::new(env!("CARGO_BIN_EXE_arena-runner"))
+        .with_file_name("probe-client")
         .canonicalize()
         .expect("cargo build --workspace first");
     for id in ["a", "b", "c"] {
@@ -173,8 +173,8 @@ fn cooperating_runner_processes_share_one_host_slot() {
     map_set(&t.0);
     let pool = t.0.join("pool");
     good(&["resource-pool", "--out", path(&pool), "--slots", "1"]);
-    let probe = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/debug/probe-client")
+    let probe = Path::new(env!("CARGO_BIN_EXE_arena-runner"))
+        .with_file_name("probe-client")
         .canonicalize()
         .unwrap();
     for id in ["a", "b"] {
@@ -528,6 +528,7 @@ fn map_preview_and_illegal_inputs_are_explicit_before_plan_creation() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn structured_arguments_and_environment_reach_sandboxed_registered_builds() {
     let t = Temp::new();
     map_set(&t.0);

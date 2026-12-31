@@ -16,9 +16,8 @@ impl Fixture {
     }
     fn plan_client(&self, client: &str) -> PathBuf {
         let root = self.0.join("event");
-        let bot = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/debug")
-            .join(client)
+        let bot = PathBuf::from(env!("CARGO_BIN_EXE_arena-runner"))
+            .with_file_name(client)
             .canonicalize()
             .unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_arena-runner"))

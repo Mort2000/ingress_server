@@ -30,6 +30,7 @@
 pub mod build;
 pub mod decode;
 pub mod frame;
+pub mod shm;
 pub mod versions;
 
 /// Generated planus bindings (committed; see `scripts/regen-protocol.sh`).

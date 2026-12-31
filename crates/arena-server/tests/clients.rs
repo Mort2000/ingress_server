@@ -179,6 +179,7 @@ fn sandbox_runner_bin() -> PathBuf {
 /// journal + abnormal IARP trailer, and the sandbox-runner reports the
 /// exit itself. The peer completes normally on the other side.
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn sandbox_killed_client_forfeits_and_server_finishes_cleanly() {
     let (mut server, socket, out_dir) = spawn_server("sbkill", 6);
     let scratch = socket.parent().expect("scratch dir").to_path_buf();

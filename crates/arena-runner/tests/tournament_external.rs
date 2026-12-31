@@ -328,6 +328,7 @@ fn budget_kill_yields_a_recorded_outcome_and_completes() {
 // ---------------------------------------------------------------------------
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn sandboxed_tournament_match_runs_and_retains_the_sandbox_report() {
     if skip_live() {
         return;
@@ -753,6 +754,7 @@ fn name_of(
 // ---------------------------------------------------------------------------
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn sandboxed_tournament_accepts_a_relative_archive_root() {
     if skip_live() {
         return;
@@ -889,6 +891,7 @@ fn any_process_cmdline_contains(needle: &str) -> bool {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires Linux sandbox")]
 fn sandboxed_budget_kill_contains_the_client_processes() {
     if skip_live() {
         return;

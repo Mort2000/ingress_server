@@ -2114,8 +2114,8 @@ mod tests {
     // wire protocol's own constant (arena-protocol, D61) were duplicated on
     // purpose (arena-replay takes no runtime dep on arena-protocol) — this
     // test fails the build the moment one side bumps without the other.
-    // arena-protocol depends only on arena-core + planus, so the dev-dep
-    // cannot form a cycle.
+    // arena-protocol has no dependency on arena-replay, so the dev-dep
+    // cannot form a cycle
     #[test]
     fn protocol_version_tie() {
         assert_eq!(

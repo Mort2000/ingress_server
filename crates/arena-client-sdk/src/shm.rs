@@ -20,13 +20,17 @@
 //! lends. A compliant client that stops reading at ROUND_CLOSED never
 //! races a publication at all.
 
-use std::ffi::{CString, c_char, c_int, c_long, c_uint, c_void};
+use std::ffi::{CString, c_char, c_int, c_long, c_void};
 use std::sync::atomic::{Ordering, fence};
 
 use arena_protocol::LAYOUT_VERSION;
+use arena_protocol::shm::object_name;
 
 unsafe extern "C" {
-    fn shm_open(name: *const c_char, oflag: c_int, mode: c_uint) -> c_int;
+    #[cfg(not(target_os = "macos"))]
+    fn shm_open(name: *const c_char, oflag: c_int, mode: std::ffi::c_uint) -> c_int;
+    #[cfg(target_os = "macos")]
+    fn shm_open(name: *const c_char, oflag: c_int, ...) -> c_int;
     fn mmap(
         addr: *mut c_void,
         length: usize,
@@ -197,7 +201,7 @@ unsafe impl Sync for ShmReader {}
 impl ShmReader {
     /// Maps an existing region read-only and verifies the immutable header.
     pub fn open(name: &str, expected: RegionHeader) -> Result<Self, ShmError> {
-        let cname = CString::new(name).map_err(|_| ShmError::BadName)?;
+        let cname = object_name(name).map_err(|_| ShmError::BadName)?;
         // SAFETY: valid C string; read-only open.
         let fd = unsafe { shm_open(cname.as_ptr(), O_RDONLY, 0) };
         if fd < 0 {
@@ -354,15 +358,8 @@ impl Drop for ShmReader {
     }
 }
 
-/// Region names for one match (twin of the server helper, D63):
-/// `/ingress-<match_id>-{public|enl|res}`.
-pub fn region_names(match_id: &str) -> (String, String, String) {
-    (
-        format!("/ingress-{match_id}-public"),
-        format!("/ingress-{match_id}-enl"),
-        format!("/ingress-{match_id}-res"),
-    )
-}
+/// Logical region names shared with the server, `/ingress-<match_id>-{public|enl|res}` (D63)
+pub use arena_protocol::shm::region_names;
 
 #[cfg(test)]
 mod tests {
